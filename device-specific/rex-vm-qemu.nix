@@ -11,6 +11,115 @@
   networking.hostName = "rex-vm";
   systemd.network.wait-online.enable = false;
 
+  networking.useDHCP = false;
+  networking.nameservers = [ "192.168.1.1" ];
+  systemd.network = {
+    # 1. VLAN-aware bridge
+    netdevs."10-br-trunk" = {
+      netdevConfig = {
+        Name = "br-trunk";
+        Kind = "bridge";
+      };
+
+      bridgeConfig = {
+        VLANFiltering = true;
+        DefaultPVID = "none";
+      };
+    };
+
+    # 2. Host-facing bridge VLAN membership
+    networks."20-br-trunk" = {
+      matchConfig.Name = "br-trunk";
+
+      vlan = [
+        "br-trunk.2"
+      ];
+
+      networkConfig = {
+        LinkLocalAddressing = "no";
+        IPv6AcceptRA = false;
+      };
+
+      bridgeVLANs = [
+        { VLAN = "2"; }
+      ];
+    };
+
+    # 3. Physical NIC: tagged VLANs 4 (WAN), 3 (Rocket) and 2 (LAN)
+    networks."30-ens3" = {
+      matchConfig.Name = "ens3";
+
+      bridge = [
+        "br-trunk"
+      ];
+
+      networkConfig = {
+        LinkLocalAddressing = "no";
+        IPv6AcceptRA = false;
+      };
+
+      bridgeVLANs = [
+        { VLAN = "4"; }
+        { VLAN = "3"; }
+        { VLAN = "2"; }
+      ];
+    };
+
+    # 4. Host VLAN 2 interface
+    netdevs."10-br-trunk.2" = {
+      netdevConfig = {
+        Name = "br-trunk.2";
+        Kind = "vlan";
+      };
+
+      vlanConfig.Id = 2;
+    };
+
+    networks."40-br-trunk.2" = {
+      matchConfig.Name = "br-trunk.2";
+
+      address = [
+        "192.168.1.20/24"
+      ];
+
+      gateway = [
+        "192.168.1.1"
+      ];
+
+      networkConfig = {
+        LinkLocalAddressing = "no";
+        IPv6AcceptRA = false;
+      };
+    };
+
+    # 5. Persistent TAP interface for OpenWrt
+    netdevs."20-tap-openwrt" = {
+      netdevConfig = {
+        Name = "tap-openwrt";
+        Kind = "tap";
+      };
+    };
+
+    networks."40-tap-openwrt" = {
+      matchConfig.Name = "tap-openwrt";
+
+      bridge = [
+        "br-trunk"
+      ];
+
+      networkConfig = {
+        LinkLocalAddressing = "no";
+        IPv6AcceptRA = false;
+      };
+
+      bridgeVLANs = [
+        { VLAN = "4"; }
+        { VLAN = "3"; }
+        { VLAN = "2"; }
+      ];
+    };
+  };
+
   boot.initrd.kernelModules = [ "can" "can_raw" "vcan" "can_dev"];
   boot.initrd.availableKernelModules = [ "ahci" "xhci_pci" "virtio_pci" "sr_mod" "virtio_blk" ];
   boot.extraModulePackages = [ ];
@@ -55,6 +164,8 @@
   environment.systemPackages = with pkgs; [
     can-utils
     cowsay
+    pkgs.qemu
+    libvirt
   ];
 
   environment.sessionVariables = {
