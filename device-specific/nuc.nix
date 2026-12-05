@@ -11,6 +11,19 @@
   networking.hostName = "nuc";
   systemd.network.wait-online.enable = false;
 
+  systemd.services.ethtool-eno1 = {
+    description = "Disable offloading for intel e1000e NIC - workaround for driver bug";
+    
+    serviceConfig = {
+      Type = "oneshot";
+      User = "root";
+      TimeoutStartSec = 130;
+      ExecStart = "${pkgs.ethtool}/bin/ethtool -K eno1 gso off gro off tso off tx off rx off rxvlan off txvlan off";
+    };
+    
+    wantedBy = [ "multi-user.target" ];  
+  };
+
   networking.useDHCP = false;
   networking.nameservers = [ "192.168.1.1" ];
   systemd.network = {
@@ -154,6 +167,7 @@
     cowsay
     pkgs.qemu_kvm
     libvirt
+    ethtool
   ];
 
   environment.sessionVariables = {
