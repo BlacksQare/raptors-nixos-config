@@ -21,7 +21,12 @@
       description = "For how many boots keep logs (current included)";
     };
 
-    speed = lib.mkOption {
+    flushInterval = lib.mkOption {
+      type = lib.types.str;
+      default = "1s";
+    };
+
+    baudRate = lib.mkOption {
       type = lib.types.int;
       default = 115200;
       description = "UART transmision speed";
@@ -59,10 +64,10 @@
           LOG_DIR="${logDir}"
           mkdir -p "$LOG_DIR"
 
-          OLDEST_BOOT=$(( ${toString cfg.maxBoots} - 1 ))
+          OLDEST_BOOT=$(( ${toString cfg.maxBoots}))
           rm -f "$LOG_DIR/boot_$OLDEST_BOOT.log"
 
-          i=$(( ${toString cfg.maxBoots} - 2 ))
+          i=$(( ${toString cfg.maxBoots} - 1 ))
           while [ $i -ge 1 ]; do
             prev=$((i - 1))
             if [ $prev -eq 0 ]; then
@@ -89,12 +94,18 @@
           ExecStart = pkgs.writeShellScript "uart-logger-start" ''
             set -euo pipefail
             exec 3<${lib.escapeShellArg cfg.device}
-            ${pkgs.coreutils}/bin/stty -F ${lib.escapeShellArg cfg.device} ${toString cfg.speed} raw -echo -hupcl
+            ${pkgs.coreutils}/bin/stty -F ${lib.escapeShellArg cfg.device} ${toString cfg.baudRate} raw -echo -hupcl
             echo "UART ${cfg.device}: $(${pkgs.coreutils}/bin/stty -F ${lib.escapeShellArg cfg.device} speed) baud"
+
+            ( while ${pkgs.coreutils}/bin/sleep ${lib.escapeShellArg cfg.flushInterval}; do ${pkgs.coreutils}/bin/sync ${logFile} || true; done ) &
+            sync_pid=$!
+            trap 'kill $sync_pid 2>/dev/null || true' EXIT
+
             ${pkgs.coreutils}/bin/cat <&3 \
               | ${pkgs.gawk}/bin/awk '{gsub(/\r/, ""); print strftime("[%Y-%m-%d %H:%M:%S]"), $0; fflush()}' \
-              | ${pkgs.socat}/bin/socat -u - open:${logFile},creat,append,o-dsync
+              >> ${logFile}
           '';
+          ExecStopPost = "-${pkgs.coreutils}/bin/sync ${logFile}";
           Restart = "always";
           RestartSec = "2s";
           SupplementaryGroups = [ "dialout" ];
