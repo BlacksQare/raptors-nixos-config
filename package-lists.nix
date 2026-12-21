@@ -12,6 +12,7 @@
     pciutils
     openssl
     xauth
+    python3
 
     stress
   ];
